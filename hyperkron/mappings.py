@@ -164,7 +164,7 @@ nbs_gains = dict(
 )
 
 nbs_tuning = dict(didgeridoo_to_bass=False, thin={"bass": 2}, lowramp={"bass": 0.3}, restrike_gain={}, skip_classes=(), velocity_exponent=1.5, expression=True, normalize_percentile=95, normalize_max_gain=2.5,
-	gs_drum_channels=True, sustain_pedal=True, exact_tempo=False, tempo_steps=tuple(range(20, 3, -1)), force_strict20=False, tempo_drift_max=1.2, tempo_divisors=(1, 2, 3, 4, 5, 6, 8, 10, 12, 16), tempo_max_tps=20, tempo_rule=None, tempo_over_steps=(22, 24, 26, 28), over_weight=0.01, tempo_double_below=10, tempo_min_fit=0, tempo_strict_margin=0.15, balance=False, balance_cap=2.0)
+	gs_drum_channels=True, sustain_pedal=True, exact_tempo=False, tempo_steps=tuple(range(20, 3, -1)), force_strict20=False, tempo_drift_max=1.2, tempo_divisors=(1, 2, 3, 4, 5, 6, 8, 10, 12, 16), tempo_max_tps=20, tempo_rule=None, tempo_over_steps=(22, 24, 26, 28), over_weight=0.01, tempo_double_below=10, tempo_min_fit=0, tempo_strict_margin=0, balance=False, balance_cap=2.0)
 
 import os as _os, json as _json
 
