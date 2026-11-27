@@ -168,8 +168,9 @@ nbs_tuning = dict(didgeridoo_to_bass=False, thin={"bass": 2}, lowramp={"bass": 0
 
 import os as _os, json as _json
 
-if _os.environ.get("HYPERCHORON_TUNE"):   # experiment hook: JSON with keys gains/didgeridoo_to_bass/thin/lowramp
-	_t = _json.loads(_os.environ["HYPERCHORON_TUNE"])
+_tune = _os.environ.get("HYPERKRON_TUNE") or _os.environ.get("HYPERCHORON_TUNE")
+if _tune:   # experiment hook: JSON with keys gains/didgeridoo_to_bass/thin/lowramp
+	_t = _json.loads(_tune)
 	nbs_gains.update(_t.pop("gains", {}))
 	nbs_tuning.update(_t)
 

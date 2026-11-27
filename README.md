@@ -1,21 +1,120 @@
-# hyperkron (MIDI → NBS only)
+# hyperkron
 
-[thomas-xin/hyperchoron](https://github.com/thomas-xin/hyperchoron) 1.1.17 (MIT) 에서 **MIDI를 읽어 Minecraft 노트블록 `.nbs` 파일을 쓰는 부분만** 남긴 경량판입니다.
-입력은 `.mid` / `.midi`, 출력은 `.nbs`뿐이고, 다른 포맷(tracker, 오디오, litematic/schem, 시트, DAW 변환 등)과 그에 필요한 라이브러리는 모두 제거했습니다.
-원본에서 바뀐 변환 동작(박자 격자 선택과 정수 템포, 세기 곡선, CC11, 레이어 분리 등)은 프로젝트 루트의 `CLAUDE.md`에 정리돼 있습니다.
+MIDI 파일을 Minecraft 노트블록 곡(`.nbs`)으로 바꾸는 변환기입니다. 바닐라 데이터팩에서 재생하는 것을 목표로 합니다.
 
-## 사용
+[thomas-xin/hyperchoron](https://github.com/thomas-xin/hyperchoron) 1.1.17 (MIT)에서 갈라져 나왔습니다. 원본의 다른 입출력 형식(tracker, 오디오, litematic/schem, 시트, DAW 변환 등)은 모두 제거하고, **입력은 `.mid` / `.midi`, 출력은 `.nbs`만** 남겼습니다. 대신 박자 격자 선택, 정수 템포, 세기 처리를 바닐라 노트블록에 맞게 다시 만들었습니다.
+
+## 설치
 
 ```powershell
+pip install numpy pynbs py_midicsv tqdm
+git clone https://github.com/KITE2459/hyperkron
 cd hyperkron
-python -m hyperkron -i 곡.mid -o 곡.nbs                # 한 곡
-python -m hyperkron -i 곡1.mid 곡2.mid -o 출력폴더      # 여러 곡 (폴더도 가능: 폴더 안의 .mid/.midi 전부)
-python -m hyperkron -h                                  # 옵션
 ```
 
-- 의존성: `numpy`, `pynbs`, `py_midicsv`, `tqdm` (`pip install numpy pynbs py_midicsv tqdm`).
-- `hyperkron/fastmidi.pyd`는 Rust 확장(`src/`, `Cargo.toml`)으로 만든 빠른 MIDI 파서입니다. 없거나 템포 이벤트가 없는 MIDI는 `py_midicsv`로 처리합니다.
-- 설정 값은 `hyperkron/mappings.py`의 `nbs_gains`, `nbs_tuning`에 있고, 환경 변수 `HYPERCHORON_TUNE`(JSON)으로 한 번만 덮어쓸 수 있습니다.
-- NBS를 소리로 확인하는 렌더러는 변환기와 분리돼 프로젝트 루트의 `analysis/render_nbs.py`에 있습니다.
+Python 3.10 이상이 필요합니다. 설치 없이 저장소 폴더 안에서 `python -m hyperkron`으로 바로 실행합니다. 다른 곳에서 실행하면 같은 이름의 pip 설치본이 먼저 import될 수 있으니, 항상 저장소 폴더에서 실행하세요.
 
-원본 전체 코드는 `old/hyperkron_full/`에 보관돼 있습니다. 라이선스는 `LICENSE`를 따릅니다.
+`hyperkron/fastmidi.pyd`는 Rust로 만든 빠른 MIDI 파서입니다(소스는 `src/`, `Cargo.toml`). 이 파일이 없거나 템포 이벤트가 없는 MIDI는 `py_midicsv`로 읽습니다. 결과는 같고 느리기만 합니다.
+
+## 사용법
+
+### 한 곡
+
+```powershell
+python -m hyperkron -i 곡.mid -o 곡.nbs
+```
+
+`-o`에 확장자가 없으면 `.nbs`가 붙습니다. 출력 폴더가 없으면 만들어 줍니다.
+
+### 여러 곡
+
+```powershell
+python -m hyperkron -i 곡1.mid 곡2.mid -o 출력폴더
+```
+
+입력이 둘 이상이면 `-o`는 폴더여야 하고, 파일마다 `출력폴더/곡이름.nbs`가 생깁니다. 입력 개수만큼 출력 경로를 나열해서 파일마다 이름을 따로 줄 수도 있습니다.
+
+### 폴더 통째로
+
+```powershell
+python -m hyperkron -i 곡들폴더 -o 출력폴더
+```
+
+- 폴더 안의 `.mid` / `.midi` 파일을 이름순으로 전부 변환합니다. 대소문자는 가리지 않습니다.
+- **하위 폴더는 들어가지 않습니다.** 지정한 폴더 바로 아래의 파일만 처리합니다.
+- 출력은 **한 폴더에 평평하게** 쌓입니다. 서로 다른 폴더에서 온 같은 이름의 곡은 서로 덮어씁니다.
+- 곡 하나가 실패하면(깨진 MIDI 등) 전체 실행이 멈춥니다. 오류 메시지에 파일 이름이 나옵니다.
+- 이미 있는 출력 파일은 확인 없이 덮어씁니다.
+- 파일과 폴더를 섞어도 됩니다: `-i 곡.mid 폴더A 폴더B -o 출력`
+
+### 하위 폴더까지, 폴더 구조를 그대로 유지하며
+
+하위 폴더가 있는 모음은 폴더마다 따로 실행하면 됩니다. PowerShell:
+
+```powershell
+$src = "D:\midi\Songs"; $dst = "D:\midi\out"
+Get-ChildItem $src -Directory -Recurse | ForEach-Object {
+    $rel = $_.FullName.Substring($src.Length).TrimStart('\')
+    python -m hyperkron -i $_.FullName -o (Join-Path $dst $rel)
+}
+python -m hyperkron -i $src -o $dst        # 최상위 폴더의 파일
+```
+
+`src`에 아무 `.mid`도 없는 폴더는 "No .mid / .midi files found" 오류가 나지만 다음 폴더로 계속 진행됩니다.
+
+### 한글·일본어 파일 이름
+
+NBS 헤더는 cp1252만 저장할 수 있어서, 곡 이름의 표현할 수 없는 글자는 `?`로 바뀝니다. 파일 이름 자체는 그대로입니다. Windows에서 출력에 한글이 깨지면 실행 전에 `$env:PYTHONIOENCODING = "utf-8"`을 설정하세요.
+
+## 옵션
+
+`python -m hyperkron -h`로 전체 목록을 볼 수 있습니다. 자주 쓰는 것만 적습니다.
+
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `-i`, `-o` | (필수) | 입력 파일·폴더, 출력 파일·폴더 |
+| `-s 1.1` | 1 | 곡 속도 배율. 높을수록 빠릅니다. 템포를 정수로 맞추기 전에 적용됩니다 |
+| `-v 0.8` | 1 | 전체 음량 배율 |
+| `-t 2` | 0 | 반음 단위 이조. 노트블록 음역을 벗어나는 음을 줄일 때 씁니다 |
+| `--no-drums` | 드럼 켬 | 타악기 채널을 뺍니다 |
+| `-as` | 끔 | 모든 악기를 지속음 재타격 방식으로 처리 |
+| `-er` | 끔 | NBS 확장 키 사용. **바닐라 데이터팩에서는 재생되지 않으니 켜지 마세요** |
+| `-st` / `--no-strict-tempo` | 자동 | 템포를 20 t/s 격자에 강제로 맞추거나(`-st`) 끕니다. 지정하면 아래의 자동 선택이 꺼집니다 |
+| `-r 20` | 자동 | 목표 해상도(Hz). 보통 건드리지 않습니다 |
+
+## 변환이 하는 일
+
+1. **음역** — 모든 음을 바닐라 노트블록의 2옥타브(NBS 키 33~57)에 맞춥니다. 범위 밖의 음은 옥타브를 접어 넣습니다.
+2. **템포** — 곡마다 자동으로 정합니다.
+   - 곡 자체의 박자 격자(예: 16분음표)를 찾고, 이를 나눠서 20 틱/초 이하로 만든 뒤 4~20 사이의 정수 템포로 반올림합니다. 속도는 전체가 같은 비율로 바뀌어 노트끼리의 상대 위치는 유지됩니다.
+   - 반올림한 템포가 10 이하이면 격자를 두 배로 촘촘하게 해서 10~20으로 올립니다.
+   - 곡의 격자가 안 맞는 곡(루바토 등)이나, 격자보다 게임 틱(50 ms) 칸에 올리는 쪽이 노트 위치가 15%p 넘게 더 정확한 곡은 20 t/s 정확한 시간 격자를 씁니다. 이때 속도는 그대로입니다.
+   - 결과: 템포는 4~20 사이 정수, 실제 재생 속도 변화는 최대 약 4%입니다.
+3. **음량** — 벨로시티에 CC7(채널 볼륨)과 CC11(익스프레션)을 곱하고 `^1.5` 곡선을 적용합니다. 곡마다 상위 5% 음이 100이 되도록 정규화해서, 곡끼리 크기가 비슷하게 나옵니다. NBS 벨로시티는 1~100입니다.
+4. **레이어** — 악기 종류와 노트블록 악기별로 레이어를 나눠서 한 레이어에 음색이 섞이지 않습니다. 레이어 이름은 `Wind (flute)`, `Wind (bit)_1`처럼 붙습니다.
+5. **겹친 음 합치기** — 같은 틱에 같은 악기·같은 키로 겹친 노트는 하나로 합치고 벨로시티를 더합니다(최대 100).
+6. **드럼** — GM 드럼 채널(채널 10, GS 드럼 채널 포함)을 노트블록 타악기로 매핑합니다. 작은 고스트 노트도 버리지 않습니다.
+7. **그 밖에** — 서스테인 페달, 채널별 RPN 피치벤드 범위, CC121 리셋, 템포 변화를 처리합니다. NBS의 루프 지점은 쓰지 않습니다(항상 루프 끔).
+
+## 튜닝
+
+기본값은 `hyperkron/mappings.py`의 `nbs_gains`(악기별 음량)와 `nbs_tuning`(템포·음량·재타격 규칙)에 있습니다. 코드를 고치지 않고 한 번만 바꿔 보려면 환경 변수 `HYPERKRON_TUNE`에 JSON을 넣습니다.
+
+```powershell
+$env:HYPERKRON_TUNE = '{"merge_dupes": false}'               # 겹친 음 합치기 끄기
+$env:HYPERKRON_TUNE = '{"tempo_strict_margin": 0}'           # 20 t/s 정확 시간 격자 자동 전환 끄기
+$env:HYPERKRON_TUNE = '{"gains": {"bass": 0.4}}'             # 베이스 음량 낮추기
+python -m hyperkron -i 곡.mid -o 곡.nbs
+```
+
+예전 이름 `HYPERCHORON_TUNE`도 계속 읽습니다.
+
+## 한계
+
+- 하위 폴더 재귀와 폴더 구조 유지는 지원하지 않습니다(위의 PowerShell 예시로 대신합니다).
+- 출력은 NBS 파일뿐이고, 소리 렌더링 기능은 없습니다.
+- 곡의 빠르기가 20 t/s보다 크게 빠르면 격자를 나누는 과정에서 일부 노트가 합쳐지거나 빠집니다. 노트블록이 20 t/s까지만 재생되기 때문입니다.
+
+## 라이선스
+
+`LICENSE`를 따릅니다. 원본 hyperchoron의 저작권 표시와 MIT 라이선스를 유지합니다.
