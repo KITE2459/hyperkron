@@ -159,6 +159,11 @@ def auto_grid(events, ctx):
 		usable = [c for c in cands if c[0] <= TEMPO_STEP_MAX_ERR and -c[1] >= TEMPO_GRID_MIN_FIT]
 		pool = usable or cands
 		if nbs_tuning.get("tempo_divisors"):   # smallest speed change first, then the finest division; fit is ignored (a coarser grid drops notes by design)
+			fmax = nbs_tuning.get("tempo_fit_err")   # fit first: among grids within this speed change, the one the onsets sit on best (a 16th note cut into 1.5 ticks plays 1,2,1,2); fits within 3 points count as equal
+			if fmax and pool:
+				near = [c for c in pool if c[0] <= fmax] or pool
+				top = max(-c[1] for c in near)
+				pool = [c for c in near if -c[1] >= top - 0.03]
 			best = min(pool, key=lambda c: (round(c[0], 6), c[2])) if pool else (9, 0, 0, 20, 20, natural_tps)
 		else:
 			top = max(-c[1] for c in pool)

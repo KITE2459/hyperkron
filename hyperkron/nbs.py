@@ -196,8 +196,9 @@ def save_nbs(transport, output, ctx, **void):
 			if panning != 0:
 				kwargs["panning"] = panning
 			vel = kwargs.get("velocity", 100)
-			dup = seen.get((nbi, raw_key, kwargs.get("pitch", 0)))
-			if dup is not None and nbs_tuning.get("merge_dupes", True):
+			cents = kwargs.get("pitch", 0)
+			dup = seen.get((nbi, raw_key, cents)) if nbs_tuning.get("merge_dupes", True) else None
+			if dup is not None:
 				dup.velocity = min(100, dup.velocity + vel)   # same sample at the same tick adds up in game: one note with the summed level
 				current_poly[lkey] -= 1
 				current_class_poly[ins] -= 1
@@ -210,7 +211,7 @@ def save_nbs(transport, output, ctx, **void):
 				**kwargs,
 			)
 			nbs.notes.append(rendered)
-			seen[(nbi, raw_key, kwargs.get("pitch", 0))] = rendered
+			seen[(nbi, raw_key, cents)] = rendered
 			if ins != -1 and note.priority > 0:   # real onsets only: sustain re-strikes have no counterpart in the MIDI levels and would drag the group down
 				rec.append((tick, (raw_key + 30) % 12, rendered, nbs_gains.get(instrument, 1) or 1))
 		for k, v in current_poly.items():
