@@ -7,7 +7,8 @@ requires = [
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "hyperchoron"
+name = "hyperkron"
+description = "MIDI to Minecraft note block (.nbs) converter (slimmed down fork of thomas-xin/hyperchoron)"
 readme = "README.md"
 version = "1.1.17"
 authors = [
@@ -16,16 +17,9 @@ authors = [
 license = "MIT AND (Apache-2.0 OR BSD-2-Clause)"
 requires-python = ">=3.10"
 dependencies = [
-	"json5>=0.12.0",
-	"litemapy>=0.11.0b0",
-	"mcschematic>=11.4.3",
-	"nbtlib>=2.0.4",
 	"numpy>=2.2.6",
-	"orjson>=3.11.3",
-	"py_midicsv>=4.1.2",
-	"py7zr>=1.0.0",
 	"pynbs>=1.1.0",
-	"scipy>=1.16.1",
+	"py_midicsv>=4.1.2",
 	"tqdm>=4.67.1",
 ]
 classifiers = [
@@ -37,25 +31,17 @@ classifiers = [
 	"Programming Language :: Python :: Implementation :: CPython",
 	"Programming Language :: Rust",
 ]
-[project.optional-dependencies]
-pcm = [
-	"audiotsm>=0.1.2",
-	"audio-separator>=0.34.1",
-	"imageio-ffmpeg>=0.6.0",
-	"librosa>=0.11.0",
-]
 [project.scripts]
-hyperchoron = "hyperchoron.__main__:main"
+hyperkron = "hyperkron.__main__:main"
 [project.urls]
-Homepage = "https://github.com/thomas-xin/hyperchoron"
-Issues = "https://github.com/thomas-xin/hyperchoron/issues"
+Homepage = "https://github.com/KITE2459/hyperkron"
+Issues = "https://github.com/KITE2459/hyperkron/issues"
 
 [tool.setuptools]
-packages = ["hyperchoron", "hyperchoron.templates"]
-include-package-data = true
+packages = ["hyperkron"]
 
 [[tool.setuptools-rust.ext-modules]]
-target = "hyperchoron.fastmidi"
+target = "hyperkron.fastmidi"
 path = "Cargo.toml"
 binding = "PyO3"
 py-limited-api = "cp310"

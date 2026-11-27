@@ -1,144 +1,18 @@
 import collections
 from collections import deque, namedtuple
-import concurrent.futures
 from dataclasses import dataclass
 import datetime
 import fractions
-import functools
 import lzma
 from math import floor, isqrt, sqrt, log10, inf, isfinite
-import multiprocessing
-import os
-import random
-import shutil
 import struct
-import time
 import numpy as np
-from .mappings import note_names, note_names_ex, c1
+from .mappings import note_names, note_names_ex
 
-
-in_sample_rate = 44100
-out_sample_rate = 48000
 DEFAULT_NAME = "Hyperchoron"
+
 DEFAULT_DESCRIPTION = f"Exported by Hyperchoron on {datetime.datetime.now().date()}"
-base_path = __file__.replace("\\", "/").rsplit("/", 1)[0] + "/"
-temp_dir = os.path.abspath(base_path.rsplit("/", 2)[0]).replace("\\", "/").rstrip("/") + "/temp/"
-binary_dir = os.path.abspath(base_path.rsplit("/", 2)[0]).replace("\\", "/").rstrip("/") + "/binaries/"
 
-if not hasattr(time, "time_ns"):
-	time.time_ns = lambda: int(time.time() * 1e9)
-
-UNIQUE_TS = 0
-def ts_us():
-	global UNIQUE_TS
-	ts = max(UNIQUE_TS + 1, time.time_ns())
-	UNIQUE_TS = ts
-	return ts
-
-synth_dir = os.path.abspath(binary_dir + "fluidsynth") + "/"
-fluidsynth = synth_dir + "fluidsynth"
-orgexport = synth_dir + "orgexport"
-
-http_headers = {
-	"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36",
-}
-
-downloader_lock = multiprocessing.Lock()
-
-def ensure_synths():
-	if not os.path.exists(binary_dir):
-		os.mkdir(binary_dir)
-	if not os.path.exists(synth_dir):
-		os.mkdir(synth_dir)
-	if len(os.listdir(synth_dir)) <= 1:
-		if os.name != "nt":
-			raise NotImplementedError("No current synthesizer has been assigned for this platform. Please open an issue on the GitHub repo if you would like this added!")
-		import urllib.request
-		req = urllib.request.Request("https://mizabot.xyz/u/7qLwjt4PGJ_wH-3H4HBBx2Gyt0Cz/fluidsynth.7z", headers=http_headers)
-		f7z = os.path.abspath(temp_dir + "fluidsynth.7z")
-		import ssl
-		with open(f7z, "wb") as f:
-			f.write(urllib.request.urlopen(req, context=ssl._create_unverified_context()).read())
-		import py7zr
-		with py7zr.SevenZipFile(f7z, mode="r") as z:
-			z.extractall(synth_dir)
-
-def get_sf2():
-	with downloader_lock:
-		with concurrent.futures.ThreadPoolExecutor(max_workers=1) as exc:
-			fut = exc.submit(ensure_synths)
-			if not os.path.exists(binary_dir):
-				os.mkdir(binary_dir)
-			sf2 = binary_dir + "soundfont.sf2"
-			if not os.path.exists(sf2) or not os.path.getsize(sf2):
-				s7z = os.path.abspath(temp_dir + "soundfont.7z")
-				import urllib.request
-				req = urllib.request.Request("https://mizabot.xyz/u/iO-ouosmGJ_wB-xHIHx3H2wypUmn/soundfont.7z", headers=http_headers)
-				import ssl
-				with open(s7z, "wb") as f:
-					f.write(urllib.request.urlopen(req, context=ssl._create_unverified_context()).read())
-				import py7zr
-				with py7zr.SevenZipFile(s7z, mode="r") as z:
-					z.extractall(temp_dir)
-				import subprocess
-				fut.result()
-				sf2convert = os.path.abspath(synth_dir + "sf2convert")
-				sf3 = os.path.abspath(temp_dir + "soundfont.sf3")
-				subprocess.run([sf2convert, "-x", sf3, sf2])
-			fut.result()
-	return sf2
-
-def get_ext(path) -> str:
-	return path.split("?", 1)[0].replace("\\", "/").rsplit(".", 1)[-1].rstrip("/")
-
-archive_formats = ("7z", "zip", "tar", "gz", "bz", "xz")
-
-def unpack_gz(archive_name, extract_dir):
-	import gzip
-	with gzip.open(archive_name, "rb") as f_in:
-		with open(os.path.join(extract_dir, os.path.basename(archive_name).replace(".gz", "")), "wb") as f_out:
-			f_out.write(f_in.read())
-shutil.register_unpack_format("gz", [".gz"], unpack_gz)
-def unpack_xz(filename, extract_dir):
-	import tarfile
-	with tarfile.open(filename, "r:xz") as tar:
-		tar.extractall(path=extract_dir)
-shutil.register_unpack_format("xz", [".xz"], unpack_xz)
-
-def extract_archive(archive_path, format=None, excludes=()):
-	path = temp_dir + str(ts_us())
-	os.mkdir(path)
-	if format == "7z" or archive_path.endswith(".7z"):
-		import py7zr
-		with py7zr.SevenZipFile(archive_path, mode="r") as z:
-			z.extractall(path=path)
-	else:
-		shutil.unpack_archive(archive_path, extract_dir=path, format=format or get_ext(archive_path))
-	return [f"{path}/{fn}" for fn in os.listdir(path) if fn.rsplit(".", 1)[-1] not in excludes]
-
-def create_archive(root, archive_path, format=None):
-	if format == "7z" or archive_path.endswith(".7z"):
-		import py7zr
-		with py7zr.SevenZipFile(archive_path, "w") as z:
-			return z.writeall(root)
-	return shutil.make_archive(archive_path.rsplit(".", 1)[0], format=format or get_ext(archive_path), root_dir=root)
-
-@functools.lru_cache(maxsize=4096)
-def get_children(path, excludes=("txt", "md", "py")) -> list:
-	assert isinstance(path, str), "Only filename strings are currently supported."
-	if path.startswith("https://") or path.startswith("http://"):
-		import urllib.request
-		req = urllib.request.Request(path, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36"})
-		name = path.split("?", 1)[0].rsplit("/", 1)[-1].replace("__", "_")
-		path = temp_dir + name
-		with open(path, "wb") as f:
-			f.write(urllib.request.urlopen(req).read())
-	assert os.path.exists(path), f"File {path} does not exist or is not accessible."
-	if os.path.isdir(path):
-		return [f"{path}/{fn}" for fn in os.listdir(path) if fn.rsplit(".", 1)[-1] not in excludes]
-	if path.rsplit(".", 1)[-1].casefold() in archive_formats:
-		return extract_archive(path, excludes=excludes)
-	return [path]
 
 def to_numpy(events, sort=True):
 	if not isinstance(events, np.ndarray):
@@ -163,6 +37,7 @@ def to_numpy(events, sort=True):
 		events = events[np.argsort(timestamps, kind="stable")]
 	return events
 
+
 def round_min(x):
 	try:
 		y = int(x)
@@ -171,6 +46,7 @@ def round_min(x):
 	if x == y:
 		return y
 	return x
+
 
 def arround_min(x, atol=1 / 4096):
 	if x.dtype == object:
@@ -187,6 +63,7 @@ def arround_min(x, atol=1 / 4096):
 		print(x.dtype)
 		raise
 
+
 def typecast(data, dtype, default=0):
 	for i, x in enumerate(data):
 		if type(x) == dtype:
@@ -198,42 +75,16 @@ def typecast(data, dtype, default=0):
 		data[i] = x
 	return data
 
-def round_random(x) -> int:
-	try:
-		y = int(x)
-	except (ValueError, TypeError):
-		return x
-	if y == x:
-		return y
-	x -= y
-	if random.random() <= x:
-		y += 1
-	return y
 
 def is_int(x):
 	return type(x) is int or x.is_integer()
+
 
 def as_int(x):
 	if isinstance(x, np.number):
 		x = x.item()
 	return int(x)
 
-def as_float(x):
-	if isinstance(x, np.number):
-		x = x.item()
-	return float(x)
-
-def resolve(path, scope=None):
-	scope = scope or globals()
-	root, *rest = path.split(".")
-	try:
-		obj = scope[root]
-	except KeyError:
-		obj = scope[root] = getattr(__import__(__name__.split(".", 1)[0] + "." + root), root)
-	if rest:
-		from operator import attrgetter
-		return attrgetter(".".join(rest))(obj)
-	return obj
 
 def log2lin(x, min_db=-40):
 	if x <= 0:
@@ -243,12 +94,14 @@ def log2lin(x, min_db=-40):
 	except OverflowError:
 		return inf
 
+
 def lin2log(y, min_db=-40):
 	if y <= 0:
 		return 0
 	if not isfinite(y):
 		return 156
 	return 1 + 20 * log10(y) / (-min_db)
+
 
 def leb128(n):
 	"Encodes an integer using LEB128."
@@ -259,6 +112,8 @@ def leb128(n):
 		if n:
 			data[-1] |= 128
 	return data or bytearray(b"\x00")
+
+
 def decode_leb128(data, mode="cut"): # mode: cut | index
 	"Decodes an integer from LEB128 encoded data; optionally returns the remaining data."
 	i = n = 0
@@ -273,16 +128,6 @@ def decode_leb128(data, mode="cut"): # mode: cut | index
 		return n, data[i + 1:]
 	return n, i + 1
 
-def count_leaves(obj, _type=list):
-	stack = [obj]
-	count = 0
-	while stack:
-		current = stack.pop()
-		if isinstance(current, _type):
-			stack.extend(current)
-		else:
-			count += 1
-	return count
 
 def approximate_gcd(arr, min_value=8):
 	if not len(arr):
@@ -338,10 +183,13 @@ def approximate_gcd(arr, min_value=8):
 
 	return (max_gcd, len(arr) - max_count) if max_gcd >= min_value else (np.gcd.reduce(arr), len(arr))
 
+
 def sync_tempo(timestamps, milliseconds_per_clock, clocks_per_crotchet, tps, orig_tempo, fine=False, ctx=None):
 	step_ms = round(1000 / tps)
 	timestamp_collection = timestamps.astype(np.int64)
 	min_value = step_ms / milliseconds_per_clock
+	if ctx is not None and getattr(ctx, "exact_grid", False):   # exact time: every note goes to the nearest step_ms game-tick slot, the song speed is untouched
+		return milliseconds_per_clock, step_ms, min_value, step_ms, orig_tempo
 	speed, exclusions = approximate_gcd(timestamp_collection, min_value=min_value * 3 / 4)
 	if speed <= 0:
 		speed = 1
@@ -392,26 +240,6 @@ def sync_tempo(timestamps, milliseconds_per_clock, clocks_per_crotchet, tps, ori
 	print("Detected speed scale:", tps, min_value, speed, milliseconds_per_clock, real_ms_per_clock, step_ms, orig_tempo)
 	return milliseconds_per_clock, real_ms_per_clock, speed, step_ms, orig_tempo
 
-def estimate_filesize(file):
-	if isinstance(file, (list, tuple, deque)):
-		return len(file)
-	if isinstance(file, str):
-		return os.path.getsize(file)
-	orig = file.tell()
-	file.seek(0, 2)
-	try:
-		return file.tell()
-	finally:
-		file.seek(orig)
-
-def create_reader(file):
-	def read(offset, length, decode=True):
-		file.seek(offset)
-		b = file.read(length)
-		if not decode:
-			return b
-		return int.from_bytes(b, "little")
-	return read
 
 def quantise_pitch(n, pitch, tick=0):
 	p2 = round(pitch)
@@ -421,45 +249,10 @@ def quantise_pitch(n, pitch, tick=0):
 	frac = pitch - low
 	return low + (-frac * (low + tick + n.timing) % 1 >= frac)
 
+
 def transport_note_priority(n, sustained=False, multiplier=8, target=None):
 	return n.priority + round(n.velocity * 8) + (target is not None and n.pitch % 12 == target or round(n.pitch / 127)) + sustained * multiplier / 8
 
-def priority_ordering(beat, n_largest=100, active=(), lenient=False):
-	ins = list(beat)
-	if len(ins) == 1:
-		return ins
-
-	def weak_priority(n):
-		return n.priority + round(n.velocity * 8) + round(n.pitch / 127) + ((n.instrument_class, n.pitch - c1) in active)
-
-	if lenient and n_largest >= len(ins):
-		ins.sort(key=weak_priority)
-		return ins
-	out = []
-	seen = set()
-	keys = np.array([True] * 12, dtype=np.float32)
-	octaves = np.array([True] * 16, dtype=np.float32) * 2.5
-	pitches = [round(n.pitch) for n in ins]
-	noticeable = np.float32(pitches) / 64 + [n.velocity for n in ins]
-	i = np.argmax(noticeable)
-	pitches.pop(i)
-	out.append(ins.pop(i))
-	if ins:
-		keylist = [p % 12 for p in pitches]
-		octavelist = [p % 12 for p in pitches]
-		precomputes = [np.float32(weak_priority(n)) for n in ins]
-		while ins and len(out) < n_largest:
-			ordering = np.float32(precomputes) + np.float32(keys[keylist]) + np.float32(octaves[octavelist]) - [(p in seen) * 2 for p in pitches]
-			selected = np.argmax(ordering)
-			precomputes.pop(selected)
-			keylist.pop(selected)
-			octavelist.pop(selected)
-			note = ins.pop(selected)
-			keys[round(note.pitch) % 12] = False
-			octaves[round(note.pitch) // 12] = False
-			seen.add(pitches.pop(selected))
-			out.append(note)
-	return out
 
 def quantise_note(note, tick, tempo, ctx, decay=0.8, mode="linear"):
 	velocity = note.velocity
@@ -470,7 +263,7 @@ def quantise_note(note, tick, tempo, ctx, decay=0.8, mode="linear"):
 		linvel *= decay
 	if note.priority <= 0:
 		linvel *= min(1, 0.9 ** (tempo / 20))
-	if (linvel < 1 and not ctx.apply_volumes or linvel < 0.125) and (note.priority <= 0 or note.instrument_class < 0 and linvel < 0.25):
+	if (linvel < 1 and not ctx.apply_volumes or linvel < 0.125) and note.priority <= 0:   # quiet real notes (drum ghost hits) used to be dropped pseudo-randomly here: one missing hit shifted the groove
 		if (floor(note.pitch) + tick + note.timing) * -velocity % 1 > max(0.25, velocity):
 			return 0
 		linvel = min(log2lin(note.velocity * decay), linvel / velocity)
@@ -483,29 +276,26 @@ def quantise_note(note, tick, tempo, ctx, decay=0.8, mode="linear"):
 			return lin2log(linvel)
 	raise NotImplementedError(mode)
 
-def merge_activities(a1, a2):
-	if not a1:
-		a1.update(a2)
-	else:
-		for k, v in a2.items():
-			if k in a1:
-				a1[k][0] += v[0]
-				a1[k][1] += v[1]
-			else:
-				a1[k] = v
-	return a1
-
 HEADER = 0xFF
+
 TEMPO = 0x51
+
 TITLE_T = 0x04
+
 COPYRIGHT_T = 0x02
 
 NOTE_OFF_C = 0x80
+
 NOTE_ON_C = 0x90
+
 POLY_AFTERTOUCH_C = 0xA0
+
 CONTROL_C = 0xB0
+
 PROGRAM_C = 0xC0
+
 CHANNEL_AFTERTOUCH_C = 0xD0
+
 PITCH_BEND_C = 0xE0
 
 END_OF_FILE = 0x0
@@ -526,13 +316,10 @@ event_dict = dict(
 
 	END_OF_FILE=END_OF_FILE,
 )
-MIDIEvents = namedtuple("MIDIEvents", tuple(t.upper() for t in event_dict))
-event_types = MIDIEvents(*event_dict.values())
 
-# Modalities:
-# 0: MIDI
-# 1: NBS
-# 16: ORG
+MIDIEvents = namedtuple("MIDIEvents", tuple(t.upper() for t in event_dict))
+
+event_types = MIDIEvents(*event_dict.values())
 
 @dataclass(slots=True)
 class NoteSegment:
@@ -571,7 +358,9 @@ class NoteSegment:
 		return True
 
 filters = {"id": lzma.FILTER_LZMA2, "preset": 7 | lzma.PRESET_DEFAULT}
+
 compress_threshold = 86400
+
 
 class TransportSection(collections.abc.MutableSequence):
 
@@ -583,20 +372,6 @@ class TransportSection(collections.abc.MutableSequence):
 	def __init__(self, beats=None, tick_delay=0):
 		self.data = beats or []
 		self.tick_delay = fractions.Fraction(tick_delay).limit_denominator(48000)
-
-	def serialise(self):
-		return struct.pack("<LLL", len(self), self.tick_delay.numerator, self.tick_delay.denominator) + self.compress()
-
-	@classmethod
-	def deserialise(cls, data, clone=True):
-		data = memoryview(data)
-		_len, num, denom = struct.unpack("<LLL", data[:12])
-		data = data[12:]
-		if clone and type(data) is not bytes:
-			data = bytes(data)
-		self = cls(beats=data, tick_delay=fractions.Fraction(num, denom))
-		self._len = _len
-		return self
 
 	def pack_note(self, note):
 		meta = ((note.priority & 15) << 4) | note.modality
@@ -746,35 +521,6 @@ class Transport(collections.abc.MutableSequence):
 		self._tick_delay = tick_delay
 		self.sections = []
 
-	def serialise(self):
-		if self.tick_delay:
-			for s in self.sections:
-				if not s.tick_delay:
-					s.tick_delay = self.tick_delay
-		data = b"".join([leb128(len(b := s.serialise())) + b for s in self.sections])
-		version = 1
-		title = "Untitled".encode("utf-8")
-		header = b"~HPC" + struct.pack("<L", version)
-		header += leb128(len(title)) + title
-		return header + data
-
-	@classmethod
-	def deserialise(cls, data):
-		data = memoryview(data)
-		assert data[:4] == b"~HPC"
-		version, = struct.unpack("<L", data[4:8])
-		assert version == 1, version
-		data = data[8:]
-		n, data = decode_leb128(data)
-		data = data[n:]
-		self = cls()
-		while data:
-			n, data = decode_leb128(data)
-			assert len(data) >= n, (n, len(data))
-			self.sections.append(TransportSection.deserialise(data[:n]))
-			data = data[n:]
-		return self
-
 	def get_metadata(self):
 		instrument_activities = {}
 		for beat in self:
@@ -908,20 +654,6 @@ class Transport(collections.abc.MutableSequence):
 		raise IndexError(ok)
 
 
-def save_hpc(transport, output, **void):
-	print("Exporting HPC...")
-	data = transport.serialise()
-	# print(transport.tick_delay, [section.tick_delay for section in transport.sections])
-	with open(output, "wb") as f:
-		f.write(data)
-	return len(transport)
-
-def load_hpc(file):
-	print("Importing HPC...")
-	with open(file, "rb") as f:
-		data = f.read()
-	return Transport.deserialise(data)
-
 def transpose(transport, ctx):
 	key_info = {}
 	mapping = {}
@@ -1009,34 +741,27 @@ def transpose(transport, ctx):
 
 try:
 	from importlib.metadata import version
-	__version__ = version("hyperchoron")
+	__version__ = version("hyperkron")
 except Exception:
 	__version__ = "0.0.0-unknown"
 
+
 def get_parser():
 	import argparse
-	parser = argparse.ArgumentParser(
-		prog="hyperchoron",
-		description="MIDI-Tracker-DAW converter and Minecraft Note Block exporter",
-	)
-	parser.add_argument("-V", '--version', action='version', version=f'%(prog)s {__version__}')
-	parser.add_argument("-i", "--input", nargs="+", help="Input file (.zip | .mid | .csv | .nbs | .org | *)", required=True)
-	parser.add_argument("-o", "--output", nargs="+", help="Output file (.mid | .csv | .nbs | .nbt | .mcfunction | .litematic | .schem | .schematic | .org | .skysheet | .genshinsheet | *)", required=True)
-	parser.add_argument("-f", "--format", default=None, help="Output format (mid | csv | nbs | nbt | mcfunction | litematic | .schem | .schematic | org | skysheet | genshinsheet | deltarune | *)")
-	parser.add_argument("-x", "--mixing", nargs="?", default="IL", help='Behaviour when importing multiple files. "I" to process individually, "L" to layer/stack, "C" to concatenate. If multiple digits are inputted, this will be interpreted as a hierarchy. For example, for a 3-deep nested zip folder where pairs of midis at the bottom layer should be layered, then groups of those layers should be concatenated, and there are multiple of these groups to process independently, input "ICL". Defaults to "IL"')
+	parser = argparse.ArgumentParser(prog="hyperkron", description="MIDI to Minecraft note block (.nbs) converter")
+	parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
+	parser.add_argument("-i", "--input", nargs="+", required=True, help="Input .mid / .midi file(s), or folder(s) containing them")
+	parser.add_argument("-o", "--output", nargs="+", required=True, help="Output .nbs file for a single input, or a folder for several")
 	parser.add_argument("-v", "--volume", nargs="?", type=float, default=1, help="Scales volume of all notes up/down as a multiplier, applied before note quantisation. Defaults to 1")
 	parser.add_argument("-s", "--speed", nargs="?", type=float, default=1, help="Scales song speed up/down as a multiplier, applied before tempo sync; higher = faster. Defaults to 1")
-	parser.add_argument("-r", "--resolution", nargs="?", type=float, default=None, help="Target time resolution of data, in hertz (per-second). Defaults to 20 for .🗿, 20 for .skysheet, .genshinsheet, .nbt, .mcfunction, .litematic and .schem outputs, 40 otherwise")
-	parser.add_argument("-st", "--strict-tempo", action=argparse.BooleanOptionalAction, default=None, help="Snaps the song's tempo to the target specified by --resolution, being more lenient in allowing misaligned notes to compensate. Defaults to TRUE for .nbt, .mcfunction, .litematic and .schem outputs, FALSE otherwise")
+	parser.add_argument("-r", "--resolution", nargs="?", type=float, default=None, help="Target time resolution of data, in hertz (per-second). Defaults to 40")
+	parser.add_argument("-st", "--strict-tempo", action=argparse.BooleanOptionalAction, default=None, help="Snaps the song's tempo to the target specified by --resolution. Defaults to automatic (decided per song, see CLAUDE.md)")
 	parser.add_argument("-t", "--transpose", nargs="?", type=int, default=0, help="Transposes song up/down a certain amount of semitones, applied before instrument material mapping; higher = higher pitched. Defaults to 0")
 	parser.add_argument("-ik", "--invert-key", action=argparse.BooleanOptionalAction, default=False, help="Experimental: During transpose step, autodetects song key signature, then inverts it (e.g. C Major <=> C Minor). Defaults to FALSE")
-	parser.add_argument("-mt", "--microtones", action=argparse.BooleanOptionalAction, default=None, help="Allows microtones/pitchbends. If disabled, all notes are clamped to integer semitones. For Minecraft outputs, defers affected notes to command blocks. Has no effect if --accidentals is FALSE. Defaults to FALSE for .nbt, .mcfunction, .litematic, .schem, .org, .skysheet and .genshinsheet outputs, TRUE otherwise")
-	parser.add_argument("-ac", "--accidentals", action=argparse.BooleanOptionalAction, default=True, help="Allows accidentals. If disabled, all notes are clamped to the closest key signature. Warning: Hyperchoron is currently only implemented to autodetect a single key signature per song. Defaults to TRUE")
-	parser.add_argument("-av", "--apply-volumes", action=argparse.BooleanOptionalAction, default=True, help="Applies note voluming. If disabled, all notes are either 0%% or 100%% volume with no inbetween. Not currently implemented for all formats. Defaults to TRUE")
-	parser.add_argument("-er", "--extended-ranges", action=argparse.BooleanOptionalAction, default=None, help="Extends instrument ranges for formats with limitations. Defaults to TRUE for .nbs, FALSE otherwise")
-	parser.add_argument("-tc", "--tempo-changes", action=argparse.BooleanOptionalAction, default=None, help="Allows tempo changes. If disabled, all notes are moved to an approximate relative tick based on their real time as calculated with the tempo change, but without tempo changes in the output. CURRENTLY UNIMPLEMENTED; ALWAYS FALSE.")
-	parser.add_argument("-d", "--drums", action=argparse.BooleanOptionalAction, default=True, help="Allows percussion channel. If disabled, percussion channels will be discarded. Defaults to TRUE")
-	parser.add_argument("-as", "--all-sustain", action=argparse.BooleanOptionalAction, default=False, help="Forces all instruments to have sustained notes, rather than only non-percussive ones. Defaults to FALSE")
-	parser.add_argument("-md", "--max-distance", nargs="?", type=int, default=42, help="For Minecraft outputs only: Restricts the maximum block distance the notes may be placed from the centre line of the structure, in increments of 3 (one module). Decreasing this value makes the output more compact, at the cost of note volume accuracy. Defaults to 42")
-	parser.add_argument("-mi", "--minecart-improvements", action=argparse.BooleanOptionalAction, default=False, help="For Minecraft outputs only: Assumes the server is running the [Minecart Improvements](https://minecraft.wiki/w/Minecart_Improvements) version(s). Less powered rails will be applied on the main track, to account for the increased deceleration. Currently only semi-functional; the rail section connecting the midway point may be too slow.")
+	parser.add_argument("-mt", "--microtones", action=argparse.BooleanOptionalAction, default=None, help="Allows microtones/pitchbends. If disabled, all notes are clamped to integer semitones. Has no effect if --accidentals is FALSE. Defaults to TRUE")
+	parser.add_argument("-ac", "--accidentals", action=argparse.BooleanOptionalAction, default=True, help="Allows accidentals. If disabled, all notes are clamped to the closest key signature. Defaults to TRUE")
+	parser.add_argument("-av", "--apply-volumes", action=argparse.BooleanOptionalAction, default=True, help="Applies note voluming. If disabled, all notes are either 0% or 100% volume with no inbetween. Defaults to TRUE")
+	parser.add_argument("-er", "--extended-ranges", action=argparse.BooleanOptionalAction, default=None, help="Extends instruments beyond the vanilla 2-octave note block range (NBS extended keys). Defaults to FALSE")
+	parser.add_argument("-d", "--drums", action=argparse.BooleanOptionalAction, default=True, help="Allows percussion channels. Defaults to TRUE")
+	parser.add_argument("-as", "--all-sustain", action=argparse.BooleanOptionalAction, default=False, help="Forces all instruments to sustain (re-strike) their notes. Defaults to FALSE")
 	return parser

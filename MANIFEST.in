@@ -11,6 +11,3 @@ prune target
 prune build
 
 global-exclude __pycache__ *.py[cod]
-
-# Include data/template directories
-graft hyperchoron/templates
